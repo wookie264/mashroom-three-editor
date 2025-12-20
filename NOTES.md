@@ -1,78 +1,74 @@
-# Code Analysis: Three.js Editor
+# NOTES — Three.js Editor Migration Analysis
 
-## What this code does
-This code implements a *3D Scene Editor* for the web (similar to the official Three.js Editor or Blender).
+## 1. Original Three.js Editor Problems
 
-- **Editor.js (The Brain):**  
-  Manages the application state, including the scene, camera, objects, and undo/redo history.  
-  It acts as a central hub that emits signals when something changes (selection, transforms, materials, etc.).
+The original Three.js editor (and many legacy WebGL implementations) suffers from several architectural issues that make it difficult to integrate into modern web applications:
 
-- **Viewport.js (The View):**  
-  Renders the scene using Three.js and handles all user interaction, such as object selection, camera movement, and helpers (grid, axes).
+- **Global State Usage**: It heavily relies on global singletons or globally accessible variables (`window.editor`, `signals`), making it nearly impossible to have multiple independent editor instances on the same page.
+- **Permanent Animation Loops**: The animation loop often runs continuously in the global scope. If the editor view is hidden or the component is destroyed, the loop continues to consume CPU/GPU cycles unless manually stopped.
+- **Lack of Cleanup**: Three.js objects (Geometries, Materials, Textures, WebGLContexts) must be manually disposed. The original architecture often lacks a strict ownership model, leading to memory leaks where detached DOM nodes or JS objects retain references to heavy GPU resources.
+- **Risks in Modern React Environments**: In React 18+ (especially with Strict Mode), components mount, unmount, and remount strictly to test resilience. Legacy Three.js code often initializes once globally; when React remounts, it may create duplicate canvases, contexts, or event listeners without cleaning up the old ones, leading to errors and performance degradation.
 
----
+## 2. How My React Implementation Fixes These Issues
 
-## Critical Issues & Risks
+The implementation in `mashroom-three-editor` solves these problems by strictly adhering to React's lifecycle and ownership models:
 
-Below is a list of architectural and lifecycle problems that make this code unsafe in a React component lifecycle, especially in a Next.js App Router environment.
+- **Scoped State Ownership**: The `scene` and `renderer` are not global. They are created inside custom hooks (`useThreeScene`, `useThreeRenderer`) which are tied to the lifecycle of the `EditorCanvas` component. If you mount two `EditorCanvas` components, they will have completely isolated scenes and renderers.
+- **Enforced Lifecycle Guarantees**:
+    - **Initialization**: Resources are created lazily when the component mounts.
+    - **Stability**: `useRef` is used effectively to maintain references to mutable Three.js objects (like the camera or specific meshes) without triggering unnecessary React re-renders.
+    - **Resilience**: The code handles React Strict Mode correctly. If the component unmounts and remounts, the cleanup functions run, disposing of the old context, and a fresh one is created.
+- **Cleanup on Unmount**: The `useEffect` hooks in `useThreeScene` and `useThreeRenderer` return cleanup functions. When the component unmounts:
+    - The renderer calls `.dispose()` to free the WebGL context.
+    - The scene hook traverses all objects and disposes of their geometries and materials, preventing GPU memory leaks.
+- **Next.js Safety**: By checking for `canvasRef.current` and using `useEffect`, the code ensures that Three.js (which requires the `window` and DOM) only runs on the client side, avoiding Server-Side Rendering (SSR) crashes.
 
-### Issue 1: The “Zombie” Animation Loop (Unmounting Break)
-The code starts a render loop using renderer.setAnimationLoop, but it never stops it.
+## 3. Animation Loop Management
 
-*Result:*  
-When a React component unmounts (for example, when navigating to another page), the animation loop continues running ~60 times per second, attempting to render to a non-existent canvas. This causes errors, unnecessary CPU/GPU usage, and potential device overheating.
+The animation loop is managed via the `useAnimationLoop` custom hook, providing a robust abstraction over `requestAnimationFrame`:
 
-In React StrictMode (enabled by default in Next.js), this problem is amplified because components may mount twice in development, duplicating animation loops.
+1.  **Starting**: When `EditorCanvas` mounts, `useAnimationLoop` is called with an `animate` callback. Inside the hook's `useEffect`, `requestAnimationFrame` is triggered immediately.
+2.  **Updating**: The hook uses a `callbackRef` pattern. This allows the `animate` function defined in `EditorCanvas` (which captures the current `scene` and `renderer`) to be updated without stopping and restarting the loop. This is a critical performance optimization.
+3.  **Stopping**: The `useEffect` in `useAnimationLoop` returns a cleanup function. When `EditorCanvas` unmounts, `cancelAnimationFrame` is called immediately.
+4.  **Comparison**: Unlike the original editor, which might keep a loop running in the background, this implementation guarantees that if the component is removed from the DOM, the loop stops instantly, freeing up the main thread.
 
----
+## 4. Memory & Performance Improvements
 
-### Issue 2: Memory Leaks from Event Listeners (“Backpack” Problem)
-The code attaches multiple event listeners to global objects such as window, document, and editor.signals, but never removes them.
+- **Leak Prevention**:
+    - **WebGL Contexts**: `useThreeRenderer` ensures `renderer.dispose()` is called, preventing the "Too many active WebGL contexts" error.
+    - **GPU Memory**: `useThreeScene` implements a traversal cleanup strategy. It iterates through the scene graph on unmount and calls `.dispose()` on every geometry and material found.
+- **Resource Management**: The `EditorCanvas` explicitly cleans up its own local objects (the cube, its geometry, and material) in addition to the generic scene cleanup. This ownership model (creator cleans up) is excellent.
+- **CPU Usage**: The loop only runs when the component is mounted.
+- **Edge Cases**:
+    - The current `window` resize listener in `EditorCanvas` is global. While it cleans up correctly, using a `ResizeObserver` on the container would be more robust for performance if the container size changes without a window resize.
 
-*Result:*  
-Each time the editor is mounted, new listeners are added on top of the old ones. Over time, memory usage grows continuously until performance degrades or the browser tab crashes.
+## 5. React Correctness Review
 
----
+- **useEffect Usage**: The dependency arrays are largely correct. `useThreeScene` creates the scene once (correct). `useThreeRenderer` depends on `canvasRef` (correct). `EditorCanvas` correctly depends on `[scene, renderer]`.
+- **Refs vs State**: The implementation correctly uses `useRef` for mutable Three.js objects (camera, cube, loop request ID). This avoids triggering React reconciliations for every frame, which is essential for 60FPS performance.
+- **Client-Only Execution**: The checks for `canvasRef.current` inside effects ensure that code runs only when the DOM is ready, which is safe for Next.js SSR.
+- **Concerns**:
+    - The camera is created inside a `useEffect` in `EditorCanvas` rather than a hook or state. While functional, this means `cameraRef.current` is `null` for the first render cycle. The animation loop handles this safely with a check (`if (... cameraRef.current)`), but it delegates camera management to the view layer rather than a logic layer.
 
-### Issue 3: GPU Memory Is Never Released
-When objects are removed from the scene, the code removes them from JavaScript but does not call .dispose() on geometries, materials, or textures.
+## 6. What Is NOT Implemented
 
-*Result:*  
-GPU memory fills up with “ghost” resources that are no longer visible. Eventually, the WebGL context may be lost, forcing the browser to reset the renderer.
+Comparing this codebase to a full Three.js editor, several key features are missing (evidenced by empty files or missing logic):
 
----
+- **Camera Abstraction**: `useThreeCamera.ts` and `createCamera.ts` are empty. Camera logic is currently hardcoded in `EditorCanvas`.
+- **Resize Logic**: `useResize.ts` is empty. Resizing is currently handled via a basic window event listener in the component.
+- **Transform Controls**: `TransformControlsUI.tsx` is empty. There is no ability to move, rotate, or scale objects interactively.
+- **Scene Graph/UI**: There is no UI to list objects, change properties, or add new meshes.
+- **Serialization**: No code exists to save/load scenes (JSON export/import).
+- **Acceptability**: For a technical challenge focusing on *architecture* and *migration*, this is acceptable. The core loop, state management, and cleanup infrastructure are the hardest parts to get right in React; features can be added on top of this solid foundation.
 
-### Issue 4: Global Mutable State (Singletons)
-Several values are shared globally at the module or browser level:
+## 7. What I Would Improve in Production
 
-- _DEFAULT_CAMERA: A singleton camera shared by all editor instances
-- signals: An implicit global dependency (expected to exist on window)
-- link: A shared DOM element used for file saving
-
-*Result:*  
-Multiple editor instances on the same page will conflict with each other, mutating the same camera and shared state. Unmounting and remounting an editor can lead to unpredictable behavior.
-
----
-
-### Issue 5: Direct DOM Manipulation (React Danger)
-Viewport.js manually creates and appends DOM elements using appendChild.
-
-*Result:*  
-React expects to be the sole owner of the DOM tree. Direct DOM manipulation causes React to lose track of elements, leading to crashes, duplicated canvases, or unexpected removals during re-renders.
-
-This code also assumes a browser-only environment (window, document), making it incompatible with server-side rendering without explicit client-only isolation.
-
----
-
-### Issue 6: Unbatched Rendering (Performance Thrashing)
-Adding or modifying objects often triggers an immediate call to render().
-
-*Result:*  
-Loading a scene with many objects causes multiple rapid redraws in a single frame, freezing the browser. Rendering should be batched or driven by a controlled animation loop.
-
----
-
-## Summary
-The original Three.js editor code works in a traditional imperative JavaScript environment but relies heavily on global state, unmanaged side effects, and implicit lifecycles.
-
-Without significant refactoring, it is unsafe to use directly inside a React + Next.js application, where component mounting, unmounting, and strict lifecycle control are essential.
+- **Architecture**:
+    - Implement the missing `useThreeCamera` hook to decouple camera logic from the canvas component.
+    - Introduce a React Context (`SceneContext`) to allow deeply nested UI components (like a Sidebar) to access and modify the scene without prop drilling.
+- **Performance**:
+    - Replace `window.addEventListener('resize')` with a `ResizeObserver` hook monitoring the parent container. This allows the editor to be resizable within a layout (e.g., collapsible sidebars) without relying on the window size.
+- **UX**:
+    - Implement `OrbitControls` or `TransformControls` (from `three/examples/...`) to allow user interaction.
+- **Testing**:
+    - Add unit tests for the hooks to verify that `dispose` methods are called upon unmount (mocking Three.js objects).

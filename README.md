@@ -1,7 +1,7 @@
 # Mashroom Three.js Editor
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-![CI Status](https://github.com/wookie264/mashroom-three-editor/actions/workflows/ci.yml/badge.svg)
+
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.0+-blue.svg)
 ![Next.js](https://img.shields.io/badge/Next.js-13+-black.svg)
 ![Tailwind CSS](https://img.shields.io/badge/Tailwind-3.0+-38B2AC.svg)

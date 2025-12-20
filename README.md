@@ -5,6 +5,7 @@
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.0+-blue.svg)
 ![Next.js](https://img.shields.io/badge/Next.js-13+-black.svg)
 ![Tailwind CSS](https://img.shields.io/badge/Tailwind-3.0+-38B2AC.svg)
+![CI Status](https://github.com/<your-username>/mashroom-three-editor/actions/workflows/ci.yml/badge.svg)
 
 A professional, production-ready migration of the legacy Three.js editor to a modern **Next.js (App Router)**, **TypeScript**, and **React Hooks** architecture.
 

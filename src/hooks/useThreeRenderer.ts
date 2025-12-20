@@ -10,8 +10,10 @@ export function useThreeRenderer(canvasRef: React.RefObject<HTMLCanvasElement | 
         const rendererInstance = new THREE.WebGLRenderer({
             canvas: canvasRef.current,
             antialias: true,
-            alpha: true, // Optional: useful if we want transparent background or handle it in scene
+            alpha: true,
         });
+        rendererInstance.shadowMap.enabled = true;
+        rendererInstance.shadowMap.type = THREE.PCFSoftShadowMap;
 
         // Default size configuration could go here, but usually handled by resize logic
         // We'll just create and return it.

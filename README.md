@@ -90,7 +90,7 @@ src/
 ## 🚀 Installation & Setup
 
 ### Prerequisites
-- Node.js `18.x` or later.
+- Node.js `20.x` or later.
 - npm, yarn, or pnpm.
 
 ### 1. Clone & Install

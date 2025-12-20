@@ -1,22 +1,26 @@
 'use client';
 
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useCallback } from 'react';
 import * as THREE from 'three';
+import { useThreeScene } from '@/hooks/useThreeScene';
+import { useThreeRenderer } from '@/hooks/useThreeRenderer';
+import { useAnimationLoop } from '@/hooks/useAnimationLoop';
 
 const EditorCanvas: React.FC = () => {
     const containerRef = useRef<HTMLDivElement>(null);
-    const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
-    const frameIdRef = useRef<number | null>(null);
+    const canvasRef = useRef<HTMLCanvasElement>(null);
+
+    // Custom hooks
+    const scene = useThreeScene();
+    const renderer = useThreeRenderer(canvasRef);
+    const cubeRef = useRef<THREE.Mesh | null>(null);
+    const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
 
     useEffect(() => {
-        console.log("EditorCanvas mounted");
+        if (!containerRef.current || !renderer || !scene) return;
+        console.log("EditorCanvas mounted with renderer");
 
-        if (!containerRef.current) return;
-
-        // --- Setup Scene, Camera, Renderer ---
-        const scene = new THREE.Scene();
-        scene.background = new THREE.Color(0x000000); // Set background to black
-
+        // --- Setup Camera ---
         const camera = new THREE.PerspectiveCamera(
             75,
             containerRef.current.clientWidth / containerRef.current.clientHeight,
@@ -24,31 +28,24 @@ const EditorCanvas: React.FC = () => {
             1000
         );
         camera.position.z = 5;
+        camera.position.y = 2;
+        camera.lookAt(0, 0, 0);
+        cameraRef.current = camera;
 
-        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        // Initial Resize to match container
         renderer.setSize(containerRef.current.clientWidth, containerRef.current.clientHeight);
-        containerRef.current.appendChild(renderer.domElement);
-        rendererRef.current = renderer;
 
-        // --- Add Cube ---
+        // --- Add Cube (Specific to this component) ---
         const geometry = new THREE.BoxGeometry();
         const material = new THREE.MeshBasicMaterial({ color: 0x00ff00 });
         const cube = new THREE.Mesh(geometry, material);
+        cube.position.y = 0.5;
         scene.add(cube);
-
-        // --- Animation Loop ---
-        const animate = () => {
-            cube.rotation.x += 0.01;
-            cube.rotation.y += 0.01;
-
-            renderer.render(scene, camera);
-            frameIdRef.current = requestAnimationFrame(animate);
-        };
-        animate();
+        cubeRef.current = cube;
 
         // --- Resize Handler ---
         const handleResize = () => {
-            if (!containerRef.current || !rendererRef.current) return;
+            if (!containerRef.current) return;
 
             const width = containerRef.current.clientWidth;
             const height = containerRef.current.clientHeight;
@@ -56,7 +53,7 @@ const EditorCanvas: React.FC = () => {
             camera.aspect = width / height;
             camera.updateProjectionMatrix();
 
-            rendererRef.current.setSize(width, height);
+            renderer.setSize(width, height);
         };
 
         window.addEventListener('resize', handleResize);
@@ -65,28 +62,36 @@ const EditorCanvas: React.FC = () => {
         return () => {
             window.removeEventListener('resize', handleResize);
 
-            if (frameIdRef.current !== null) {
-                cancelAnimationFrame(frameIdRef.current);
-            }
-
-            if (containerRef.current && rendererRef.current) {
-                containerRef.current.removeChild(rendererRef.current.domElement);
-            }
-
-            if (rendererRef.current) {
-                rendererRef.current.dispose();
-            }
-
+            // Cleanup component-specific objects
+            scene.remove(cube);
             geometry.dispose();
             material.dispose();
         };
-    }, []);
+    }, [scene, renderer]);
+
+    // --- Animation Loop ---
+    const animate = useCallback(() => {
+        if (cubeRef.current) {
+            cubeRef.current.rotation.x += 0.01;
+            cubeRef.current.rotation.y += 0.01;
+        }
+        if (renderer && scene && cameraRef.current) {
+            renderer.render(scene, cameraRef.current);
+        }
+    }, [renderer, scene]);
+
+    useAnimationLoop(animate);
 
     return (
         <div
             ref={containerRef}
-            style={{ width: '100%', height: '100%', overflow: 'hidden' }}
-        />
+            style={{ width: '100%', height: '100%', overflow: 'hidden', position: 'relative' }}
+        >
+            <canvas
+                ref={canvasRef}
+                style={{ display: 'block', width: '100%', height: '100%' }}
+            />
+        </div>
     );
 };
 

@@ -134,7 +134,6 @@ The project employs a robust **GitHub Actions** workflow (`.github/workflows/ci.
 For a deep dive into the migration process, technical decisions, and regression verification, please refer to the internal documentation:
 
 *   **[REPORT.md](./REPORT.md)**: Comprehensive technical report on the migration strategy and findings.
-*   **[NOTES.md](./NOTES.md)**: Raw development notes and issue tracking.
 *   **[BLACK_SCREEN_FIX.md](./BLACK_SCREEN_FIX.md)**: Detailed post-mortem of the camera race condition fix.
 
 ---

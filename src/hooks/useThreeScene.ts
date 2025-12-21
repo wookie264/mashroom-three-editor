@@ -13,15 +13,18 @@ export function useThreeScene() {
 
         // Add GridHelper
         const gridHelper = new THREE.GridHelper(20, 20);
+        gridHelper.name = 'GridHelper';
         scene.add(gridHelper);
 
         // Add Lights
         const ambientLight = new THREE.AmbientLight(0xffffff, 0.5);
+        ambientLight.name = 'AmbientLight';
         scene.add(ambientLight);
 
         const dirLight = new THREE.DirectionalLight(0xffffff, 1);
         dirLight.position.set(5, 10, 7);
         dirLight.castShadow = true;
+        dirLight.name = 'DirectionalLight';
         scene.add(dirLight);
 
         // Add Ground Plane for Shadows
@@ -30,6 +33,7 @@ export function useThreeScene() {
         const plane = new THREE.Mesh(planeGeometry, planeMaterial);
         plane.rotation.x = -Math.PI / 2;
         plane.receiveShadow = true;
+        plane.name = 'GroundPlane';
         scene.add(plane);
 
         return () => {
